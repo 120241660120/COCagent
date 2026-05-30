@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>COC 守秘人助手</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>COC 守秘人助手</h1>
+            <p>骰子检定 · 规则查询 · 跑团辅助</p>
+        </header>
+
+        <div class="chat-box" id="chatBox">
+            <div class="message assistant">
+                <div class="avatar">🔮</div>
+                <div class="bubble">你好，调查员。有什么我可以帮你的？</div>
+            </div>
+        </div>
+
+        <div class="input-area">
+            <input
+                type="text"
+                id="messageInput"
+                placeholder="向守秘人发送消息"
+                autocomplete="off"
+            >
+            <button id="sendBtn">发送</button>
+        </div>
+    </div>
+
+    <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+model_provider:
+  type: ${oc.env:LLM_TYPE}
+  model: ${oc.env:LLM_MODEL}
+  base_url: ${oc.env:LLM_BASE_URL}
+  api_key: ${oc.env:LLM_API_KEY}
+
+model_settings:
+  # temperature: 0.3
+  # top_p: 0.95
+  max_tokens: 1000
+  include_usage: True
+
+# termination_max_tokens:
