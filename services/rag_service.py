@@ -1,11 +1,18 @@
 import os
 from functools import lru_cache
 
+from dotenv import load_dotenv
+load_dotenv()
+
+from services.log_config import setup_logging
+
+logger = setup_logging(__name__)
+
 from chromadb import Client
 from chromadb.config import Settings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_community.document_loaders import PyPDFLoader
-from langchain_community.embeddings import HuggingFaceEmbeddings
+from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_chroma import Chroma
 
 KNOWLEDGE_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "knowledge")
@@ -29,7 +36,7 @@ def build_vectorstore(pdf_filename: str) -> Chroma:
     # 1. 加载 PDF
     loader = PyPDFLoader(pdf_path)
     pages = loader.load()
-    print(f"共 {len(pages)} 页")
+    logger.info("共 %d 页", len(pages))
 
     # 2. 文本分片
     splitter = RecursiveCharacterTextSplitter(
@@ -38,7 +45,7 @@ def build_vectorstore(pdf_filename: str) -> Chroma:
         separators=["\n\n\n", "\n\n", "\n", "。", "，", " ", ""], #优先在段落、句子边界切分，而不是硬截断
     )
     docs = splitter.split_documents(pages)
-    print(f"切分为 {len(docs)} 个文本块")
+    logger.info("切分为 %d 个文本块", len(docs))
 
     # 3. 向量化 + 存入 Chroma
     embeddings = get_embedding_model()
@@ -47,7 +54,7 @@ def build_vectorstore(pdf_filename: str) -> Chroma:
         embedding=embeddings,
         persist_directory=CHROMA_DIR,
     )
-    print("向量库构建完成")
+    logger.info("向量库构建完成")
 
     #BM25需要一个文档列表才能建索引。所以建好向量库后，把切好的文本块存成JSON，供后续检索时加载。
     import json

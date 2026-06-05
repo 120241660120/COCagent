@@ -1,14 +1,14 @@
 import json
 
 from flask import Flask, Response, render_template, request
-from langchain.messages import AIMessage, HumanMessage, ToolMessage
+from langchain.messages import AIMessage, HumanMessage
 
-from agent.graph import agent
+from agent.graph import get_agent
+from services.log_config import setup_logging
+
+logger = setup_logging(__name__)
 
 app = Flask(__name__)
-
-sessions: dict[str, list] = {}
-MAX_HISTORY = 10  # 最多保留最近 10 条消息
 
 
 @app.route("/")
@@ -22,42 +22,29 @@ def chat():
     user_message = data.get("message", "")
     session_id = data.get("session_id", "default")
 
-    if session_id not in sessions:
-        sessions[session_id] = []
-
-    sessions[session_id].append(HumanMessage(content=user_message))
-
-    state = {"messages": list(sessions[session_id]), "llm_calls": 0}
+    logger.info("收到消息 [%s]: %s", session_id, user_message[:80])
 
     def generate():
-        final_state = None
-        for update in agent.stream(state, stream_mode="updates"):
-            final_state = update
+        # SqliteSaver 通过 thread_id 自动加载该 session 的历史消息，
+        # 所以只需传入本次用户消息，不需要手动拼接完整历史。
+        config = {"configurable": {"thread_id": session_id}}
+        input_state = {"messages": [HumanMessage(content=user_message)]}
+
+        for update in get_agent().stream(input_state, config, stream_mode="updates"):
             for node_name, node_state in update.items():
                 if node_name == "llm_call":
                     msgs = node_state.get("messages", [])
                     if not msgs:
                         continue
                     last_msg = msgs[-1]
-                    # 工具调用
                     if isinstance(last_msg, AIMessage) and last_msg.tool_calls:
                         names = [tc["name"] for tc in last_msg.tool_calls]
                         yield f"data: {json.dumps({'type': 'tool', 'tools': names})}\n\n"
-                    # 最终回复
                     elif isinstance(last_msg, AIMessage) and last_msg.content:
-                        content = last_msg.content
-                        if isinstance(content, str):
-                            yield f"data: {json.dumps({'type': 'text', 'content': content})}\n\n"
-
+                        if isinstance(last_msg.content, str):
+                            yield f"data: {json.dumps({'type': 'text', 'content': last_msg.content})}\n\n"
                 elif node_name == "tool_node":
                     yield f"data: {json.dumps({'type': 'tool_done'})}\n\n"
-
-        # 保存状态，裁剪历史
-        if final_state:
-            all_msgs = []
-            for node_state in final_state.values():
-                all_msgs = node_state.get("messages", [])
-            sessions[session_id] = all_msgs[-MAX_HISTORY:]
 
         yield "data: [DONE]\n\n"
 
