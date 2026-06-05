@@ -6,7 +6,13 @@ from langgraph.graph import END, START, StateGraph
 
 from agent.tools.dice_tool import harm_dict_tool, ver_dict_tool
 from agent.tools.rule_lookup import rule_lookup_tool
+from services.config_service import load_config
 from services.llm_service import LLMFactory
+
+# -- config --
+config = load_config()
+system_prompt = config["system_prompt"]
+max_llm_calls = config["agent"]["max_llm_calls"]
 
 # -- model setup --
 model = LLMFactory.create_llm()
@@ -26,12 +32,7 @@ def llm_call(state: dict):
     return {
         "messages": [
             model_with_tools.invoke(
-                [
-                    SystemMessage(
-                        content="你是一位守秘人，帮助玩家解答跑团相关问题。回复要求：使用纯文本，禁止使用 Markdown 格式（不要用 **、##、- 等符号）。用自然的段落文字回答即可。"
-                    )
-                ]
-                + state["messages"]
+                [SystemMessage(content=system_prompt)] + state["messages"]
             )
         ],
         "llm_calls": state.get("llm_calls", 0) + 1,
@@ -42,14 +43,23 @@ def tool_node(state: dict):
     """Performs the tool call"""
     result = []
     for tool_call in state["messages"][-1].tool_calls:
-        tool = tools_by_name[tool_call["name"]]
-        observation = tool.invoke(tool_call["args"])
+        tool = tools_by_name.get(tool_call["name"])
+        if tool is None:
+            observation = f"错误：未知工具 '{tool_call['name']}'"
+        else:
+            try:
+                observation = tool.invoke(tool_call["args"])
+            except Exception as e:
+                observation = f"工具执行出错：{e}"
         result.append(ToolMessage(content=str(observation), tool_call_id=tool_call["id"]))
     return {"messages": result}
 
 
 def should_continue(state: dict):
     """Route to tool_node if there are tool calls, otherwise END"""
+    if state.get("llm_calls", 0) >= max_llm_calls:
+        return END
+
     last_message = state["messages"][-1]
     if hasattr(last_message, "tool_calls") and last_message.tool_calls:
         return "tool_node"

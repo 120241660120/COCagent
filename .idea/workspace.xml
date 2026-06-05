@@ -4,22 +4,24 @@
     <option name="autoReloadType" value="SELECTIVE" />
   </component>
   <component name="ChangeListManager">
-    <list default="true" id="af398a1e-518c-4f6d-9664-d1805fb339e7" name="更改" comment="">
-      <change afterPath="$PROJECT_DIR$/.gitignore" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/.idea/cocAgent.iml" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/.idea/inspectionProfiles/Project_Default.xml" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/.idea/inspectionProfiles/profiles_settings.xml" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/.idea/misc.xml" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/.idea/modules.xml" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/.idea/vcs.xml" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/agent/graph.py" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/agent/tools/dice_tool.py" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/app.py" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/configs/model.yaml" afterDir="false" />
+    <list default="true" id="af398a1e-518c-4f6d-9664-d1805fb339e7" name="更改" comment="5.31 第一次提交">
+      <change afterPath="$PROJECT_DIR$/.idea/MarsCodeWorkspaceAppSettings.xml" afterDir="false" />
       <change afterPath="$PROJECT_DIR$/knowledge/克苏鲁的呼唤第七版守秘人规则书.pdf" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/services/__init__.py" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/services/llm_service.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/.gitignore" beforeDir="false" afterPath="$PROJECT_DIR$/.gitignore" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/agent/graph.py" beforeDir="false" afterPath="$PROJECT_DIR$/agent/graph.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/agent/tools/rule_lookup.py" beforeDir="false" afterPath="$PROJECT_DIR$/agent/tools/rule_lookup.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/chroma_db/95a67409-aab5-4e43-bb8b-43d08f5ac793/data_level0.bin" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/chroma_db/95a67409-aab5-4e43-bb8b-43d08f5ac793/header.bin" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/chroma_db/95a67409-aab5-4e43-bb8b-43d08f5ac793/index_metadata.pickle" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/chroma_db/95a67409-aab5-4e43-bb8b-43d08f5ac793/length.bin" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/chroma_db/95a67409-aab5-4e43-bb8b-43d08f5ac793/link_lists.bin" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/chroma_db/chroma.sqlite3" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/configs/model.yaml" beforeDir="false" afterPath="$PROJECT_DIR$/configs/model.yaml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/pyproject.toml" beforeDir="false" afterPath="$PROJECT_DIR$/pyproject.toml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/services/llm_service.py" beforeDir="false" afterPath="$PROJECT_DIR$/services/llm_service.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/services/rag_service.py" beforeDir="false" afterPath="$PROJECT_DIR$/services/rag_service.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/uv.lock" beforeDir="false" afterPath="$PROJECT_DIR$/uv.lock" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -32,6 +34,17 @@
         <option value="Flask Main" />
         <option value="Python Script" />
       </list>
+    </option>
+  </component>
+  <component name="FlaskConsoleOptions" custom-start-script="import sys&#10;sys.path.extend([WORKING_DIR_AND_PYTHON_PATHS])&#10;from flask.cli import ScriptInfo&#10;locals().update(ScriptInfo(create_app=None).load_app().make_shell_context())&#10;print(&quot;Python %s on %s\nApp: %s [%s]\nInstance: %s&quot; % (sys.version, sys.platform, app.import_name, app.env, app.instance_path))">
+    <envs>
+      <env key="FLASK_APP" value="app" />
+    </envs>
+    <option name="myCustomStartScript" value="import sys&#10;sys.path.extend([WORKING_DIR_AND_PYTHON_PATHS])&#10;from flask.cli import ScriptInfo&#10;locals().update(ScriptInfo(create_app=None).load_app().make_shell_context())&#10;print(&quot;Python %s on %s\nApp: %s [%s]\nInstance: %s&quot; % (sys.version, sys.platform, app.import_name, app.env, app.instance_path))" />
+    <option name="myEnvs">
+      <map>
+        <entry key="FLASK_APP" value="app" />
+      </map>
     </option>
   </component>
   <component name="Git.Settings">
@@ -49,7 +62,9 @@
   <component name="PropertiesComponent">{
   &quot;keyToString&quot;: {
     &quot;Flask 服务器.Flask (app.py).executor&quot;: &quot;Run&quot;,
+    &quot;Flask 服务器.cocAgent.executor&quot;: &quot;Run&quot;,
     &quot;RunOnceActivity.ShowReadmeOnStart&quot;: &quot;true&quot;,
+    &quot;SHARE_PROJECT_CONFIGURATION_FILES&quot;: &quot;true&quot;,
     &quot;git-widget-placeholder&quot;: &quot;master&quot;,
     &quot;last_opened_file_path&quot;: &quot;D:/pythonProject/cocAgent/knowledge&quot;,
     &quot;node.js.detected.package.eslint&quot;: &quot;true&quot;,
@@ -57,6 +72,7 @@
     &quot;node.js.selected.package.eslint&quot;: &quot;(autodetect)&quot;,
     &quot;node.js.selected.package.tslint&quot;: &quot;(autodetect)&quot;,
     &quot;nodejs_package_manager_path&quot;: &quot;npm&quot;,
+    &quot;settings.editor.selected.configurable&quot;: &quot;preferences.pluginManager&quot;,
     &quot;vue.rearranger.settings.migration&quot;: &quot;true&quot;
   }
 }</component>
@@ -111,14 +127,33 @@
       <workItem from="1780120650303" duration="11178000" />
       <workItem from="1780147481059" duration="4354000" />
       <workItem from="1780153720392" duration="5306000" />
-      <workItem from="1780159147102" duration="630000" />
+      <workItem from="1780159147102" duration="784000" />
+      <workItem from="1780161240896" duration="2150000" />
+      <workItem from="1780476093299" duration="8245000" />
+      <workItem from="1780487630144" duration="5686000" />
+      <workItem from="1780498018093" duration="4374000" />
+      <workItem from="1780627531121" duration="6739000" />
     </task>
+    <task id="LOCAL-00001" summary="5.31 第一次提交">
+      <option name="closed" value="true" />
+      <created>1780161151560</created>
+      <option name="number" value="00001" />
+      <option name="presentableId" value="LOCAL-00001" />
+      <option name="project" value="LOCAL" />
+      <updated>1780161151560</updated>
+    </task>
+    <option name="localTasksCounter" value="2" />
     <servers />
   </component>
   <component name="TypeScriptGeneratedFilesManager">
     <option name="version" value="3" />
   </component>
+  <component name="VcsManagerConfiguration">
+    <MESSAGE value="5.31 第一次提交" />
+    <option name="LAST_COMMIT_MESSAGE" value="5.31 第一次提交" />
+  </component>
   <component name="com.intellij.coverage.CoverageDataManagerImpl">
-    <SUITE FILE_PATH="coverage/cocAgent$Flask__app_py_.coverage" NAME="Flask (app.py) 覆盖结果" MODIFIED="1780158879711" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="" />
+    <SUITE FILE_PATH="coverage/cocAgent$Flask__app_py_.coverage" NAME="Flask (app.py) 覆盖结果" MODIFIED="1780630739518" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="" />
+    <SUITE FILE_PATH="coverage/cocAgent$cocAgent.coverage" NAME="cocAgent 覆盖结果" MODIFIED="1780163067945" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$" />
   </component>
 </project>
