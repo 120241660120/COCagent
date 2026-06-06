@@ -21,4 +21,5 @@ dependencies = [
     "pytest>=9.0.3",
     "langchain-huggingface>=1.2.2",
     "langgraph-checkpoint-sqlite>=3.1.0",
+    "openpyxl",
 ]

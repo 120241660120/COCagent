@@ -1,6 +1,6 @@
 from langchain_core.tools import tool
 
-from services.rag_service import search_rules
+from services.rag_service import search_knowledge
 
 
 @tool
@@ -10,7 +10,7 @@ def rule_lookup_tool(query: str) -> str:
     战斗规则、理智规则、魔法规则等规则内容时使用此工具。
     参数 query: 要搜索的规则关键词或问题，使用中文。
     """
-    results = search_rules(query, top_k=2) #top_k=2,则只会返回最为相关的两个
+    results = search_knowledge(query, collection_name="rules", top_k=2)
     if not results:
         return "未找到相关规则。"
 

@@ -8,6 +8,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.checkpoint.sqlite import SqliteSaver
 
 from agent.tools.dice_tool import harm_dict_tool, skill_check_tool
+from agent.tools.module_lookup import module_lookup_tool
 from agent.tools.rule_lookup import rule_lookup_tool
 from services.config_service import load_config
 from services.llm_service import LLMFactory
@@ -70,7 +71,7 @@ def get_agent():
     max_llm_calls = config["agent"]["max_llm_calls"]
 
     model = LLMFactory.create_llm()
-    tools = [harm_dict_tool, skill_check_tool, rule_lookup_tool]
+    tools = [harm_dict_tool, skill_check_tool, rule_lookup_tool, module_lookup_tool]
     tools_by_name = {tool.name: tool for tool in tools}
     model_with_tools = model.bind_tools(tools)
 
@@ -101,3 +102,9 @@ def reset_agent():
     """重置 Agent（配置变更后调用），下次 get_agent() 会重新构建。"""
     global _agent
     _agent = None
+
+
+def get_checkpointer():
+    """获取当前 checkpointer（确保先调用过 get_agent()）"""
+    get_agent()
+    return _checkpointer

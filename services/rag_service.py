@@ -1,19 +1,23 @@
+import json
 import os
 from functools import lru_cache
 
+import jieba
 from dotenv import load_dotenv
-load_dotenv()
-
-from services.log_config import setup_logging
-
-logger = setup_logging(__name__)
+from rank_bm25 import BM25Okapi
 
 from chromadb import Client
 from chromadb.config import Settings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_community.document_loaders import PyPDFLoader
-from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_chroma import Chroma
+from langchain_huggingface import HuggingFaceEmbeddings
+
+from services.log_config import setup_logging
+
+load_dotenv()
+
+logger = setup_logging(__name__)
 
 KNOWLEDGE_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "knowledge")
 CHROMA_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "chroma_db")
@@ -23,84 +27,87 @@ CHROMA_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "chroma_db
 def get_embedding_model():
     """本地中文嵌入模型，只加载一次"""
     return HuggingFaceEmbeddings(
-        model_name="BAAI/bge-small-zh-v1.5", #专为中文优化的轻量级模型
+        model_name="BAAI/bge-small-zh-v1.5",
         model_kwargs={"device": "cpu"},
         encode_kwargs={"normalize_embeddings": True},
     )
 
 
-def build_vectorstore(pdf_filename: str) -> Chroma:
-    """从 PDF 规则书构建向量库"""
-    pdf_path = os.path.join(KNOWLEDGE_DIR, pdf_filename)
+def _chunks_path(collection_name: str) -> str:
+    return os.path.join(CHROMA_DIR, f"chunks_{collection_name}.json")
 
-    # 1. 加载 PDF
+
+# ── build ──────────────────────────────────────────────
+
+def build_vectorstore(pdf_filename: str, collection_name: str = "rules") -> Chroma:
+    """从 PDF 构建向量库，存入指定 collection"""
+    pdf_path = os.path.join(KNOWLEDGE_DIR, pdf_filename)
     loader = PyPDFLoader(pdf_path)
     pages = loader.load()
-    logger.info("共 %d 页", len(pages))
+    logger.info("[%s] 共 %d 页", collection_name, len(pages))
 
-    # 2. 文本分片
     splitter = RecursiveCharacterTextSplitter(
-        chunk_size=800, #一个文本块最多八百个字符
-        chunk_overlap=80, #相邻块有八十字符重叠
-        separators=["\n\n\n", "\n\n", "\n", "。", "，", " ", ""], #优先在段落、句子边界切分，而不是硬截断
+        chunk_size=800,
+        chunk_overlap=80,
+        separators=["\n\n\n", "\n\n", "\n", "。", "，", " ", ""],
     )
     docs = splitter.split_documents(pages)
-    logger.info("切分为 %d 个文本块", len(docs))
+    logger.info("[%s] 切分为 %d 个文本块", collection_name, len(docs))
 
-    # 3. 向量化 + 存入 Chroma
     embeddings = get_embedding_model()
     vectorstore = Chroma.from_documents(
         documents=docs,
         embedding=embeddings,
         persist_directory=CHROMA_DIR,
+        collection_name=collection_name,
     )
-    logger.info("向量库构建完成")
+    logger.info("[%s] 向量库构建完成", collection_name)
 
-    #BM25需要一个文档列表才能建索引。所以建好向量库后，把切好的文本块存成JSON，供后续检索时加载。
-    import json
-    chunks_data = [{"content": doc.page_content, "page": doc.metadata.get("page", "?")}
-                   for doc in docs]
-    chunks_path = os.path.join(CHROMA_DIR, "chunks.json")
-    with open(chunks_path, "w", encoding="utf-8") as f:
+    # BM25 索引缓存
+    chunks_data = [
+        {"content": doc.page_content, "page": doc.metadata.get("page", "?")}
+        for doc in docs
+    ]
+    with open(_chunks_path(collection_name), "w", encoding="utf-8") as f:
         json.dump(chunks_data, f, ensure_ascii=False, indent=2)
 
     return vectorstore
 
 
-def load_vectorstore() -> Chroma | None:
-    """加载已有向量库，返回 None 表示还没建"""
+# ── load ───────────────────────────────────────────────
+
+def load_vectorstore(collection_name: str = "rules") -> Chroma | None:
+    """加载已有向量库的指定 collection，返回 None 表示还没建"""
     if not os.path.exists(CHROMA_DIR) or not os.listdir(CHROMA_DIR):
         return None
     return Chroma(
         persist_directory=CHROMA_DIR,
         embedding_function=get_embedding_model(),
-    ) #返回向量库对象
+        collection_name=collection_name,
+    )
 
-import json
-from rank_bm25 import BM25Okapi
-import jieba
-def _bm25_search(query:str,top_k:int=5)->list[dict]:
-    """bm25关键词检索
-    BM25 是什么？ 一种经典的关键词匹配算法，
-    核心思想：查询词在文档中出现得越频繁、且在整个语料库中越稀有，该文档就越相关。"""
-    chunks_path = os.path.join(CHROMA_DIR, "chunks.json") # 从JSON拿出文本块
-    if not os.path.exists(chunks_path):
+
+# ── search ─────────────────────────────────────────────
+
+def _bm25_search(query: str, collection_name: str, top_k: int = 5) -> list[dict]:
+    """BM25 关键词检索"""
+    cp = _chunks_path(collection_name)
+    if not os.path.exists(cp):
         return []
 
-    with open(chunks_path, "r", encoding="utf-8") as f:
+    with open(cp, "r", encoding="utf-8") as f:
         chunks = json.load(f)
 
-    contents = [c["content"] for c in chunks]         # 先拿出纯文本
-    # chunks是一个字典列表，每个字典包含content和page两个键
-    #中文需要分词，jieba最简单
-    tokenized = [list(jieba.cut(doc)) for doc in contents]  # 再分词
-
-    bm25 = BM25Okapi(tokenized) # 建立BM25索引
-    scores = bm25.get_scores(list(jieba.cut(query))) # 计算每个文档的BM25分数
+    contents = [c["content"] for c in chunks]
+    tokenized = [list(jieba.cut(doc)) for doc in contents]
+    bm25 = BM25Okapi(tokenized)
+    scores = bm25.get_scores(list(jieba.cut(query)))
 
     ranked = sorted(enumerate(scores), key=lambda x: x[1], reverse=True)[:top_k]
-    return [{"content": chunks[i]["content"], "score": float(s), "page": chunks[i]["page"]}
-            for i, s in ranked]
+    return [
+        {"content": chunks[i]["content"], "score": float(s), "page": chunks[i]["page"]}
+        for i, s in ranked
+    ]
 
 
 def _rrf_fusion(results_a: list[dict], results_b: list[dict], k: int = 60) -> list[dict]:
@@ -109,7 +116,7 @@ def _rrf_fusion(results_a: list[dict], results_b: list[dict], k: int = 60) -> li
     content_map = {}
 
     for rank, r in enumerate(results_a, 1):
-        key = r["content"][:100]  # 用前100字作为去重key
+        key = r["content"][:100]
         score_map[key] = score_map.get(key, 0) + 1 / (k + rank)
         content_map[key] = r
 
@@ -121,14 +128,11 @@ def _rrf_fusion(results_a: list[dict], results_b: list[dict], k: int = 60) -> li
     sorted_keys = sorted(score_map, key=score_map.get, reverse=True)
     return [content_map[key] for key in sorted_keys]
 
-# similarity_search_with_score()：核心语义匹配。流程是：
-# 1.用 BAAI/bge-small-zh-v1.5模型把query（比如"近战规则"）转成一个512维的向量
-# 2.在ChromaDB中计算这个向量与所有已存储文本块向量的余弦相似度
-# 3.返回相似度最高的k条结果，每条包含(Document对象, 相似度分数)
-def search_rules(query: str, top_k: int = 5) -> list[dict]:
-    # 向量检索（原有）
-    store = load_vectorstore() # 先把向量库拿来
-    vector_results = [] # 存放向量检索结果
+
+def search_knowledge(query: str, collection_name: str = "rules", top_k: int = 5) -> list[dict]:
+    """混合检索：向量语义 + BM25 关键词 → RRF 融合"""
+    store = load_vectorstore(collection_name)
+    vector_results = []
     if store is not None:
         docs = store.similarity_search_with_score(query, k=top_k)
         vector_results = [
@@ -136,11 +140,22 @@ def search_rules(query: str, top_k: int = 5) -> list[dict]:
             for doc, score in docs
         ]
 
-    # BM25 检索（新增）
-    bm25_results = _bm25_search(query, top_k=top_k)
-
-    # 融合去重
+    bm25_results = _bm25_search(query, collection_name, top_k=top_k)
     merged = _rrf_fusion(vector_results, bm25_results)
+    return merged[:top_k] if merged else [
+        {"content": f"知识库 [{collection_name}] 尚未构建，请先上传 PDF。", "score": 0, "page": "?"}
+    ]
 
-    return merged[:top_k] if merged else [{"content": "规则库尚未构建，请先上传规则书 PDF。", "score": 0, "page":
-        "?"}]
+
+# ── collection list ────────────────────────────────────
+
+def list_collections() -> list[str]:
+    """列出所有已构建的知识库 collection"""
+    if not os.path.exists(CHROMA_DIR):
+        return []
+    names = set()
+    for fname in os.listdir(CHROMA_DIR):
+        if fname.startswith("chunks_") and fname.endswith(".json"):
+            # chunks_rules.json → rules
+            names.add(fname[len("chunks_"):-len(".json")])
+    return sorted(names)

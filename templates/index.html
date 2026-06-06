@@ -7,27 +7,50 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
-    <div class="container">
-        <header>
-            <h1>COC 守秘人助手</h1>
-            <p>骰子检定 · 规则查询 · 跑团辅助</p>
-        </header>
-
-        <div class="chat-box" id="chatBox">
-            <div class="message assistant">
-                <div class="avatar">🔮</div>
-                <div class="bubble">你好，调查员。有什么我可以帮你的？</div>
-            </div>
+    <aside class="sidebar">
+        <div class="sidebar-header">
+            <h2>会话列表</h2>
         </div>
+        <button class="new-chat-btn" id="newChatBtn">＋ 新对话</button>
+        <div class="session-list" id="sessionList">
+            <!-- 动态填充 -->
+        </div>
+        <div class="sidebar-divider"></div>
+        <div class="sidebar-header">
+            <h2>知识库</h2>
+        </div>
+        <label class="upload-btn" id="uploadLabel">
+            ＋ 上传模组 PDF
+            <input type="file" id="moduleUpload" accept=".pdf" hidden>
+        </label>
+        <div class="collection-list" id="collectionList">
+            <!-- 动态填充 -->
+        </div>
+    </aside>
 
-        <div class="input-area">
-            <input
-                type="text"
-                id="messageInput"
-                placeholder="向守秘人发送消息"
-                autocomplete="off"
-            >
-            <button id="sendBtn">发送</button>
+    <div class="main-area">
+        <div class="container">
+            <header>
+                <h1>COC 守秘人助手</h1>
+                <p>骰子检定 · 规则查询 · 跑团辅助</p>
+            </header>
+
+            <div class="chat-box" id="chatBox">
+                <div class="message assistant">
+                    <div class="avatar">🔮</div>
+                    <div class="bubble">你好，调查员。有什么我可以帮你的？</div>
+                </div>
+            </div>
+
+            <div class="input-area">
+                <input
+                    type="text"
+                    id="messageInput"
+                    placeholder="向守秘人发送消息"
+                    autocomplete="off"
+                >
+                <button id="sendBtn">发送</button>
+            </div>
         </div>
     </div>
 

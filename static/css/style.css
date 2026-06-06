@@ -10,14 +10,173 @@ body {
     color: #eee;
     height: 100vh;
     display: flex;
+}
+
+/* ── sidebar ────────────────────────────── */
+.sidebar {
+    width: 260px;
+    min-width: 260px;
+    height: 100vh;
+    background: #12122a;
+    display: flex;
+    flex-direction: column;
+    border-right: 1px solid #2a2a4a;
+}
+
+.sidebar-header {
+    padding: 20px 16px 12px;
+}
+
+.sidebar-header h2 {
+    font-size: 16px;
+    color: #888;
+    font-weight: normal;
+}
+
+.new-chat-btn {
+    margin: 0 12px 12px;
+    padding: 10px 0;
+    border: 1px dashed #555;
+    border-radius: 8px;
+    background: transparent;
+    color: #aaa;
+    font-size: 14px;
+    cursor: pointer;
+    transition: border-color 0.2s, color 0.2s;
+}
+
+.new-chat-btn:hover {
+    border-color: #e94560;
+    color: #e94560;
+}
+
+.session-list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 0 8px 12px;
+    min-height: 0;
+}
+
+/* ── knowledge base ─────────────────────── */
+.sidebar-divider {
+    margin: 0 12px;
+    border-top: 1px solid #2a2a4a;
+}
+
+.upload-btn {
+    display: block;
+    margin: 8px 12px;
+    padding: 8px 0;
+    border: 1px dashed #555;
+    border-radius: 8px;
+    background: transparent;
+    color: #aaa;
+    font-size: 13px;
+    cursor: pointer;
+    text-align: center;
+    transition: border-color 0.2s, color 0.2s;
+}
+
+.upload-btn:hover {
+    border-color: #4caf50;
+    color: #4caf50;
+}
+
+.upload-btn.uploading {
+    border-color: #ff9800;
+    color: #ff9800;
+    pointer-events: none;
+}
+
+.collection-list {
+    overflow-y: auto;
+    padding: 0 8px 8px;
+    max-height: 140px;
+}
+
+.collection-item {
+    padding: 6px 12px;
+    border-radius: 6px;
+    font-size: 13px;
+    color: #888;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.collection-item .dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #4caf50;
+    flex-shrink: 0;
+}
+
+.session-item {
+    padding: 10px 12px;
+    border-radius: 8px;
+    cursor: pointer;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 2px;
+    transition: background 0.15s;
+}
+
+.session-item:hover {
+    background: #1e1e3a;
+}
+
+.session-item.active {
+    background: #0f3460;
+}
+
+.session-item .session-name {
+    font-size: 14px;
+    color: #ccc;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+}
+
+.session-item .delete-btn {
+    visibility: hidden;
+    width: 22px;
+    height: 22px;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: #888;
+    font-size: 14px;
+    cursor: pointer;
+    line-height: 22px;
+    text-align: center;
+    flex-shrink: 0;
+}
+
+.session-item:hover .delete-btn {
+    visibility: visible;
+}
+
+.session-item .delete-btn:hover {
+    background: #e94560;
+    color: #fff;
+}
+
+/* ── main area ──────────────────────────── */
+.main-area {
+    flex: 1;
+    display: flex;
     justify-content: center;
     align-items: center;
+    min-width: 0;
 }
 
 .container {
     width: 100%;
     max-width: 700px;
-    height: 90vh;
+    height: 96vh;
     display: flex;
     flex-direction: column;
     background: #16213e;
@@ -149,16 +308,3 @@ header p {
     background: #555;
     cursor: not-allowed;
 }
-
-/* 加载动画 */
-.message.assistant .bubble.loading::after {
-    content: "...";
-    animation: dots 1.5s steps(4, end) infinite;
-}
-
-@keyframes dots {
-    0%, 20% { content: "."; }
-    40% { content: ".."; }
-    60%, 100% { content: "..."; }
-}
-
