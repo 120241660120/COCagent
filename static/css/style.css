@@ -308,3 +308,97 @@ header p {
     background: #555;
     cursor: not-allowed;
 }
+
+/* ── character card ───────────────────────── */
+.sidebar-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.char-select-area {
+    display: flex;
+    gap: 4px;
+    padding: 4px 12px 8px;
+    align-items: center;
+}
+
+.char-select {
+    flex: 1;
+    padding: 5px 6px;
+    border: 1px solid #2a2a4a;
+    border-radius: 6px;
+    background: #1a1a2e;
+    color: #ccc;
+    font-size: 12px;
+    outline: none;
+    cursor: pointer;
+}
+
+.char-select:focus {
+    border-color: #e94560;
+}
+
+.char-actions {
+    display: flex;
+    gap: 2px;
+}
+
+.char-action-btn {
+    width: 24px;
+    height: 24px;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: #ccc;
+    font-size: 13px;
+    cursor: pointer;
+    line-height: 24px;
+    text-align: center;
+    transition: background 0.2s;
+}
+
+.char-action-btn:hover {
+    background: #e94560;
+}
+
+.char-card {
+    padding: 8px 16px 12px;
+    max-height: 280px;
+    overflow-y: auto;
+}
+
+.char-card .char-name {
+    font-size: 15px;
+    color: #e94560;
+    font-weight: bold;
+    margin-bottom: 6px;
+}
+
+.char-card .char-row {
+    font-size: 12px;
+    color: #aaa;
+    line-height: 1.7;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 12px;
+}
+
+.char-card .char-row .label {
+    color: #888;
+}
+
+.char-card .char-section {
+    font-size: 11px;
+    color: #666;
+    margin-top: 8px;
+    margin-bottom: 2px;
+    border-top: 1px solid #2a2a4a;
+    padding-top: 6px;
+}
+
+.char-card .char-skill {
+    font-size: 11px;
+    color: #999;
+    line-height: 1.6;
+}

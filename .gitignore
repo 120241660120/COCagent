@@ -1,4 +1,22 @@
+# 密钥
 .env
-克苏鲁的呼唤第七版守秘人规则书.pdf
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+
+# IDE
+.idea/
+
+# 运行时数据
 data/
 chroma_db/
+
+# PDF / 文档
+knowledge/*.pdf
+*.xlsx
+
+# 日志
+*.log

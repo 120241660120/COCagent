@@ -1,48 +1,67 @@
 import operator
 import os
 import sqlite3
+import time
 from typing import Annotated, TypedDict
 
-from langchain.messages import AnyMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain.messages import AIMessage, AnyMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.graph import END, START, StateGraph
 from langgraph.checkpoint.sqlite import SqliteSaver
 
+from agent.tools.character_tool import (
+    allocate_skills, get_investigator, get_occupation,
+    new_character, roll_attributes, set_investigator, set_occupation,
+)
 from agent.tools.dice_tool import harm_dict_tool, skill_check_tool
 from agent.tools.module_lookup import module_lookup_tool
 from agent.tools.rule_lookup import rule_lookup_tool
 from services.config_service import load_config
 from services.llm_service import LLMFactory
+from services.log_config import setup_logging
+
+logger = setup_logging(__name__)
 
 # ── state ──────────────────────────────────────────────
 class MessagesState(TypedDict):
-    messages: Annotated[list[AnyMessage], operator.add] # operator.add,表示新增加的消息会追加到列表末尾
-    llm_calls: Annotated[int, operator.add]
+    messages: Annotated[list[AnyMessage], operator.add]
 
 
 # ── node functions ─────────────────────────────────────
 def _make_llm_call(state: dict, model_with_tools, system_prompt: str):
     """LLM decides whether to call a tool or not"""
-    return {
-        "messages": [
-            model_with_tools.invoke(
-                [SystemMessage(content=system_prompt)] + state["messages"]
-            )
-        ],
-        "llm_calls": state.get("llm_calls", 0) + 1,
-    }
+    # 只统计当前回合的 AIMessage 数量（自上次 HumanMessage 起）
+    turn_count = sum(1 for m in state.get("messages", [])
+                     if isinstance(m, AIMessage) and not isinstance(m, HumanMessage))
+    logger.info("LLM call (turn #%d, %d total messages)",
+                turn_count + 1, len(state.get("messages", [])))
+    t0 = time.time()
+    response = model_with_tools.invoke(
+        [SystemMessage(content=system_prompt)] + state["messages"]
+    )
+    elapsed = time.time() - t0
+    has_tools = bool(getattr(response, "tool_calls", None))
+    logger.info("LLM responded in %.1fs (tool_calls=%s)", elapsed, has_tools)
+    return {"messages": [response]}
 
 
 def _make_tool_node(state: dict, tools_by_name: dict):
     """Performs the tool call"""
     result = []
     for tool_call in state["messages"][-1].tool_calls:
-        tool = tools_by_name.get(tool_call["name"])
+        tool_name = tool_call["name"]
+        tool = tools_by_name.get(tool_name)
         if tool is None:
-            observation = f"错误：未知工具 '{tool_call['name']}'"
+            observation = f"错误：未知工具 '{tool_name}'"
+            logger.warning("未知工具调用: %s", tool_name)
         else:
             try:
+                logger.info("执行工具: %s args=%s", tool_name, tool_call["args"])
+                t0 = time.time()
                 observation = tool.invoke(tool_call["args"])
+                elapsed = time.time() - t0
+                logger.info("工具 %s 完成 (%.1fs, %d chars)", tool_name, elapsed, len(str(observation)))
             except Exception as e:
+                logger.error("工具 %s 执行出错: %s", tool_name, e)
                 observation = f"工具执行出错：{e}"
         result.append(ToolMessage(content=str(observation), tool_call_id=tool_call["id"]))
     return {"messages": result}
@@ -71,16 +90,26 @@ def get_agent():
     max_llm_calls = config["agent"]["max_llm_calls"]
 
     model = LLMFactory.create_llm()
-    tools = [harm_dict_tool, skill_check_tool, rule_lookup_tool, module_lookup_tool]
+    tools = [harm_dict_tool, skill_check_tool, rule_lookup_tool, module_lookup_tool,
+             roll_attributes, new_character, set_investigator, get_investigator,
+             get_occupation, set_occupation, allocate_skills]
     tools_by_name = {tool.name: tool for tool in tools}
     model_with_tools = model.bind_tools(tools)
 
     def should_continue(state: dict):
         """Route to tool_node if there are tool calls, otherwise END"""
-        if state.get("llm_calls", 0) >= max_llm_calls:
+        # 只统计当前回合（自最后一次 HumanMessage 起）的 AIMessage 数
+        messages = state["messages"]
+        turn_ai_count = 0
+        for m in reversed(messages):
+            if isinstance(m, HumanMessage):
+                break
+            if isinstance(m, AIMessage):
+                turn_ai_count += 1
+        if turn_ai_count > max_llm_calls:
             return END
-        last_message = state["messages"][-1]
-        if hasattr(last_message, "tool_calls") and last_message.tool_calls:
+        last_message = messages[-1]
+        if isinstance(last_message, AIMessage) and last_message.tool_calls:
             return "tool_node"
         return END
 
