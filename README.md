@@ -60,7 +60,7 @@ pip install pypdf jieba rank-bm25 openai python-dotenv
 
 ### 2. 配置
 
-在项目根目录创建 `.env`：
+复制 `.env.example` 为 `.env`，填入你的 API Key：
 
 ```env
 LLM_TYPE=chat.completions
@@ -74,11 +74,13 @@ HF_ENDPOINT=https://hf-mirror.com
 
 ### 3. 构建规则书向量库
 
-将规则书 PDF 放入 `knowledge/` 目录，修改 `build_knowledge.py` 中的 PDF 文件名后运行：
+将规则书 PDF 放入 `knowledge/` 目录，运行：
 
 ```bash
-python build_knowledge.py
+python build_knowledge.py 你的规则书.pdf
 ```
+
+模组 PDF 也可通过命令行构建，或在 Web 界面侧边栏上传。
 
 ### 4. 启动
 
@@ -115,6 +117,7 @@ Agent 自动从当前活跃角色卡读取技能值并掷骰。
 ### 导出角色卡
 
 侧边栏角色卡区域点击 📋 按钮，`.st` 格式自动复制到剪贴板，可直接粘贴到骰子机器人。
+
 
 ## 技术栈
 
