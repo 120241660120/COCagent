@@ -25,4 +25,5 @@ class LLMFactory:
             timeout=gen.get("timeout", 30),
             max_tokens=gen.get("max_tokens", 1024),
             streaming=gen.get("streaming", True),
+            max_retries=3,  # 502/503 等临时错误自动重试
         )

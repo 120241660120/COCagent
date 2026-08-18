@@ -64,25 +64,34 @@ def chat():
         input_state = {"messages": [HumanMessage(content=user_message)]}
 
         logger.info("开始 stream [%s]", session_id)
-        for update in get_agent().stream(input_state, config, stream_mode="updates"):
-            for node_name, node_state in update.items():
-                logger.debug("stream node: %s", node_name)
-                if node_name == "llm_call":
-                    msgs = node_state.get("messages", [])
-                    if not msgs:
-                        continue
-                    last_msg = msgs[-1]
-                    if isinstance(last_msg, AIMessage) and last_msg.tool_calls:
-                        names = [tc["name"] for tc in last_msg.tool_calls]
-                        logger.info("SSE tool_calls: %s", names)
-                        yield f"data: {json.dumps({'type': 'tool', 'tools': names})}\n\n"
-                    elif isinstance(last_msg, AIMessage) and last_msg.content:
-                        if isinstance(last_msg.content, str):
-                            logger.info("SSE text (%d chars)", len(last_msg.content))
-                            yield f"data: {json.dumps({'type': 'text', 'content': last_msg.content})}\n\n"
-                elif node_name == "tool_node":
-                    logger.info("SSE tool_done")
-                    yield f"data: {json.dumps({'type': 'tool_done'})}\n\n"
+        for chunk in get_agent().stream(input_state, config, stream_mode=["updates", "messages"]):
+            # stream_mode=["updates", "messages"] 返回 tuple: (stream_type, data)
+            if isinstance(chunk, tuple):
+                stream_type, data = chunk
+
+                if stream_type == "messages":
+                    # token 级流式: data 是 [AIMessageChunk(...), ...]
+                    for msg in data:
+                        if hasattr(msg, 'content') and msg.content:
+                            logger.debug("SSE chunk (%d chars)", len(msg.content))
+                            yield f"data: {json.dumps({'type': 'chunk', 'content': msg.content})}\n\n"
+
+                elif stream_type == "updates":
+                    # 节点级更新: data 是 {"node_name": {...}}
+                    for node_name, node_state in data.items():
+                        logger.debug("stream node: %s", node_name)
+                        if node_name == "llm_call":
+                            msgs = node_state.get("messages", [])
+                            if not msgs:
+                                continue
+                            last_msg = msgs[-1]
+                            if isinstance(last_msg, AIMessage) and last_msg.tool_calls:
+                                names = [tc["name"] for tc in last_msg.tool_calls]
+                                logger.info("SSE tool_calls: %s", names)
+                                yield f"data: {json.dumps({'type': 'tool', 'tools': names})}\n\n"
+                        elif node_name == "tool_node":
+                            logger.info("SSE tool_done")
+                            yield f"data: {json.dumps({'type': 'tool_done'})}\n\n"
 
         logger.info("stream [%s] 完成", session_id)
         yield "data: [DONE]\n\n"

@@ -256,6 +256,7 @@ async function sendMessage() {
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
         let buffer = "";
+        let accumulatedText = "";  // 累积 token 流
 
         while (true) {
             const { done, value } = await reader.read();
@@ -274,10 +275,18 @@ async function sendMessage() {
                     const data = JSON.parse(payload);
                     if (data.type === "tool") {
                         bubble.textContent = `正在查询: ${data.tools.join(", ")}...`;
+                        accumulatedText = "";  // 清空之前的文本
                     } else if (data.type === "tool_done") {
                         bubble.textContent = "正在整理回答...";
+                        accumulatedText = "";
+                    } else if (data.type === "chunk") {
+                        // token 级流式：逐字追加
+                        accumulatedText += data.content;
+                        bubble.textContent = _stripMarkdown(accumulatedText);
                     } else if (data.type === "text") {
+                        // 向后兼容：一次性文本（理论上不会再出现）
                         bubble.textContent = _stripMarkdown(data.content);
+                        accumulatedText = data.content;
                     }
                 } catch (e) {
                     // ignore
