@@ -1,7 +1,8 @@
 import random
 from langchain_core.tools import tool
+from langchain.tools import ToolRuntime
 
-from services.session_store import current_character_id, current_session_id, load_character
+from services.session_store import get_active_character_id, load_character
 
 # 技能别名 → 角色卡存储名
 _SKILL_NAME_MAP = {
@@ -54,6 +55,36 @@ def _resolve_skill(char: dict, skill_name: str) -> int | None:
     return None
 
 
+def roll_d100(bonus_dice: int = 0, penalty_dice: int = 0) -> int:
+    """掷一次 d100。奖励骰取十位最小值，惩罚骰取十位最大值，00 判作 100。"""
+    if bonus_dice > 0:
+        extra = [random.randint(0, 9) for _ in range(bonus_dice)]
+        tens = min(random.randint(0, 9), *extra)
+    elif penalty_dice > 0:
+        extra = [random.randint(0, 9) for _ in range(penalty_dice)]
+        tens = max(random.randint(0, 9), *extra)
+    else:
+        tens = random.randint(0, 9)
+
+    units = random.randint(0, 9)
+    return 100 if (tens == 0 and units == 0) else tens * 10 + units
+
+
+def grade_check(roll: int, skill_value: int) -> str:
+    """COC 7e 成功等级判定。skill_check_tool 与 /api/check 共用这一处。"""
+    if roll == 1:
+        return "大成功"
+    if roll <= skill_value // 5:
+        return "极难成功"
+    if roll <= skill_value // 2:
+        return "困难成功"
+    if roll <= skill_value:
+        return "成功"
+    if roll >= 96:
+        return "大失败"
+    return "失败"
+
+
 @tool
 def harm_dict_tool(quantity: int, value: int, fixed_value: int) -> int:
     """伤害计算工具，用于计算伤害"""
@@ -64,7 +95,7 @@ def harm_dict_tool(quantity: int, value: int, fixed_value: int) -> int:
 
 
 @tool
-def skill_check_tool(skill_name: str, skill_value: int = 0, bonus_dice: int = 0, penalty_dice: int = 0) -> str:
+def skill_check_tool(runtime : ToolRuntime, skill_name: str, skill_value: int = 0, bonus_dice: int = 0, penalty_dice: int = 0,) -> str:
     """COC 第七版技能检定工具。玩家进行技能检定时必须使用此工具。
     会自动从当前角色卡读取技能值，角色卡有值时忽略传入的 skill_value。
 
@@ -76,8 +107,9 @@ def skill_check_tool(skill_name: str, skill_value: int = 0, bonus_dice: int = 0,
     """
 
     # 尝试从角色卡读取技能值
-    sid = current_session_id.get()
-    cid = current_character_id.get()
+    # 磁盘索引优先，context 兜底（与 character_tool._current_cid 保持一致，原因见该处注释）
+    sid = runtime.context["session_id"]
+    cid = get_active_character_id(sid) or runtime.context.get("character_id") or "default"
     char = load_character(sid, cid)
     stored = _resolve_skill(char, skill_name)
     if stored is not None:
@@ -85,32 +117,9 @@ def skill_check_tool(skill_name: str, skill_value: int = 0, bonus_dice: int = 0,
     elif skill_value <= 0:
         return f"未找到技能 '{skill_name}' 的数值。请先车卡并将该技能分配到角色卡上，或手动指定 skill_value。"
 
-    # ── 掷骰 ──
-    if bonus_dice > 0:
-        extra = [random.randint(0, 9) for _ in range(bonus_dice)]
-        tens = min(random.randint(0, 9), *extra)
-    elif penalty_dice > 0:
-        extra = [random.randint(0, 9) for _ in range(penalty_dice)]
-        tens = max(random.randint(0, 9), *extra)
-    else:
-        tens = random.randint(0, 9)
-
-    units = random.randint(0, 9)
-    roll = 100 if (tens == 0 and units == 0) else tens * 10 + units
-
-    # ── 判定成功等级 ──
-    if roll == 1:
-        grade = "大成功"
-    elif roll <= skill_value // 5:
-        grade = "极难成功"
-    elif roll <= skill_value // 2:
-        grade = "困难成功"
-    elif roll <= skill_value:
-        grade = "成功"
-    elif roll >= 96:
-        grade = "大失败"
-    else:
-        grade = "失败"
+    # ── 掷骰与判定（与 /api/check 共用同一实现）──
+    roll = roll_d100(bonus_dice, penalty_dice)
+    grade = grade_check(roll, skill_value)
 
     dice_desc = ""
     if bonus_dice > 0:

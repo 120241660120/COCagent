@@ -2,10 +2,11 @@ import json
 import os
 import shutil
 import uuid
-from contextvars import ContextVar
+# from contextvars import ContextVar
 
-current_session_id: ContextVar[str] = ContextVar("session_id", default="default")
-current_character_id: ContextVar[str] = ContextVar("character_id", default="default")
+# current_session_id: ContextVar[str] = ContextVar("session_id", default="default")
+# current_character_id: ContextVar[str] = ContextVar("character_id", default="default")
+# 为何删除：①线程依赖脆弱 ②与LangGraph的设计理念不符
 
 _DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data")
 _SESSIONS_FILE = os.path.join(_DATA_DIR, "sessions_meta.json")

@@ -7,13 +7,14 @@ from werkzeug.utils import secure_filename
 from langchain.messages import AIMessage, HumanMessage
 
 from agent.graph import get_agent, get_checkpointer
+from agent.tools.dice_tool import _resolve_skill, grade_check, roll_d100
 from services.log_config import setup_logging
 from services.rag_service import build_vectorstore, list_collections, KNOWLEDGE_DIR
 from services.session_store import (
-    create_character, current_character_id, current_session_id,
-    delete_character, delete_session_characters, get_session_meta,
-    list_characters, load_character, remove_session_meta,
-    set_active_character, set_session_name,
+    create_character,
+    delete_character, delete_session_characters, get_active_character_id,
+    get_session_meta, list_characters, load_character, remove_session_meta,
+    save_character, set_active_character, set_session_name,
 )
 
 logger = setup_logging(__name__)
@@ -55,8 +56,7 @@ def chat():
     session_id = data.get("session_id", "default")
     character_id = data.get("character_id", "default")
 
-    current_session_id.set(session_id)
-    current_character_id.set(character_id)
+    # session_id / character_id 不再用 ContextVar 传，改为 stream(context=...) 注入
     logger.info("收到消息 [%s][%s]: %s", session_id, character_id, user_message[:80])
 
     def generate():
@@ -64,7 +64,10 @@ def chat():
         input_state = {"messages": [HumanMessage(content=user_message)]}
 
         logger.info("开始 stream [%s]", session_id)
-        for chunk in get_agent().stream(input_state, config, stream_mode=["updates", "messages"]):
+        for chunk in get_agent().stream(input_state,
+                                        config,
+                                        context={"session_id": session_id,"character_id": character_id,},
+                                        stream_mode=["updates", "messages"]):
             # stream_mode=["updates", "messages"] 返回 tuple: (stream_type, data)
             if isinstance(chunk, tuple):
                 stream_type, data = chunk
@@ -215,6 +218,42 @@ def api_delete_character(cid: str):
     return jsonify({"ok": True})
 
 
+@app.route("/api/characters/<cid>", methods=["PATCH"])
+def api_patch_character(cid: str):
+    """局部更新角色卡的当前值 —— 只开放 HP / MP / SAN。
+
+    属性与技能不在这里开放写入：它们由车卡流程（allocate_skills）写入，
+    那里有点数校验。若从这里放开，前端就能绕过校验直接改技能值。
+    """
+    sid = request.args.get("session_id", "default")
+    char = load_character(sid, cid)
+    if char is None:
+        return jsonify({"error": "no character"}), 404
+
+    data = request.get_json(silent=True) or {}
+    changed = {}
+    for key, max_key in (("HP", "max_hp"), ("MP", "max_mp"), ("SAN", "max_san")):
+        if key not in data:
+            continue
+        try:
+            value = int(data[key])
+        except (TypeError, ValueError):
+            return jsonify({"error": f"{key} 必须是整数"}), 400
+        # 夹在 0..max_*；缺 max_* 说明这张卡还没算派生值，拒绝改动
+        upper = char.get(max_key)
+        if not isinstance(upper, int):
+            return jsonify({"error": f"角色卡缺少 {max_key}，请先完成车卡"}), 400
+        char[key] = max(0, min(upper, value))
+        changed[key] = char[key]
+
+    if not changed:
+        return jsonify({"error": "没有可更新的字段（只接受 HP / MP / SAN）"}), 400
+
+    save_character(sid, cid, char)
+    logger.info("更新角色卡 [%s][%s]: %s", sid, cid, changed)
+    return jsonify({"ok": True, "changed": changed, "character": char})
+
+
 @app.route("/api/characters/<cid>/active", methods=["PUT"])
 def api_set_active_character(cid: str):
     """设为当前活跃角色"""
@@ -223,6 +262,42 @@ def api_set_active_character(cid: str):
     if not ok:
         return jsonify({"error": "character not found"}), 404
     return jsonify({"ok": True})
+
+
+@app.route("/api/check", methods=["POST"])
+def api_check():
+    """角色卡上的 🎲 直接检定。
+
+    复用 dice_tool 的 roll_d100 / grade_check，判定规则与守秘人掷骰完全一致。
+    技能值一律从角色卡读，不接受前端传值 —— 否则改一下请求就能拿任意成功率。
+    """
+    data = request.get_json(silent=True) or {}
+    sid = data.get("session_id", "default")
+    cid = data.get("character_id") or get_active_character_id(sid) or "default"
+    skill_name = (data.get("skill_name") or "").strip()
+    if not skill_name:
+        return jsonify({"error": "缺少 skill_name"}), 400
+
+    char = load_character(sid, cid)
+    skill_value = _resolve_skill(char, skill_name)
+    if skill_value is None:
+        return jsonify({"error": f"角色卡上没有「{skill_name}」，请先车卡分配该技能"}), 400
+
+    try:
+        bonus = max(0, int(data.get("bonus_dice", 0)))
+        penalty = max(0, int(data.get("penalty_dice", 0)))
+    except (TypeError, ValueError):
+        return jsonify({"error": "奖励骰/惩罚骰必须是整数"}), 400
+
+    roll = roll_d100(bonus, penalty)
+    grade = grade_check(roll, skill_value)
+    logger.info("检定 [%s][%s] %s %d%% → %d %s", sid, cid, skill_name, skill_value, roll, grade)
+    return jsonify({
+        "skill_name": skill_name,
+        "skill_value": skill_value,
+        "roll": roll,
+        "grade": grade,
+    })
 
 
 @app.route("/api/characters/<cid>/export", methods=["GET"])

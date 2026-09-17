@@ -1,4 +1,35 @@
+from types import SimpleNamespace
+
+import pytest
+
 from agent.tools.dice_tool import harm_dict_tool, skill_check_tool
+
+
+@pytest.fixture(autouse=True)
+def _isolate_storage(tmp_path, monkeypatch):
+    """把角色卡存储重定向到 tmp_path。
+
+    skill_check_tool 会调 get_active_character_id()，后者经 _char_dir()
+    执行 os.makedirs —— 不隔离的话每次跑测试都会在真实的
+    data/characters/ 下留一个空目录。
+    """
+    import services.session_store as store
+    monkeypatch.setattr(store, "_DATA_DIR", str(tmp_path))
+
+
+def _fake_runtime(sid: str = "test_session", cid: str = "default"):
+    """伪造 ToolRuntime。
+
+    skill_check_tool 现在通过 runtime.context 取会话上下文，而 runtime 不在
+    tool schema 里，所以 .invoke({...}) 传不进去 —— 测试改用 .func() 直接调用
+    底层函数，绕过 @tool 的参数校验。
+    """
+    return SimpleNamespace(context={"session_id": sid, "character_id": cid})
+
+
+def _check(**kwargs) -> str:
+    """调用 skill_check_tool，注入伪造的 runtime。"""
+    return skill_check_tool.func(runtime=_fake_runtime(), **kwargs)
 
 
 class TestHarmDictTool:
@@ -35,37 +66,29 @@ class TestSkillCheckTool:
     def test_normal_roll_range(self):
         """无奖惩骰：结果在 1~100"""
         for _ in range(50):
-            result = skill_check_tool.invoke({
-                "skill_name": "侦查", "skill_value": 50,
-                "bonus_dice": 0, "penalty_dice": 0,
-            })
+            result = _check(skill_name="侦查", skill_value=50,
+                            bonus_dice=0, penalty_dice=0)
             assert "掷骰结果：" in result
 
     def test_bonus_roll_range(self):
         """奖励骰：结果仍在 1~100"""
         for _ in range(50):
-            result = skill_check_tool.invoke({
-                "skill_name": "侦查", "skill_value": 50,
-                "bonus_dice": 2, "penalty_dice": 0,
-            })
+            result = _check(skill_name="侦查", skill_value=50,
+                            bonus_dice=2, penalty_dice=0)
             assert "奖励骰" in result
 
     def test_penalty_roll_range(self):
         """惩罚骰：结果仍在 1~100"""
         for _ in range(50):
-            result = skill_check_tool.invoke({
-                "skill_name": "侦查", "skill_value": 50,
-                "bonus_dice": 0, "penalty_dice": 2,
-            })
+            result = _check(skill_name="侦查", skill_value=50,
+                            bonus_dice=0, penalty_dice=2)
             assert "惩罚骰" in result
 
     # ── 判定文字 ──
     def test_critical_success(self):
         """技能值很高时，1 必定为大成功"""
-        result = skill_check_tool.invoke({
-            "skill_name": "图书馆使用", "skill_value": 80,
-            "bonus_dice": 0, "penalty_dice": 0,
-        })
+        result = _check(skill_name="图书馆使用", skill_value=80,
+                        bonus_dice=0, penalty_dice=0)
         # 不一定每次都是大成功，所以改为验证返回格式包含所有必要字段
         assert "技能：" in result
         assert "掷骰结果：" in result
@@ -78,10 +101,8 @@ class TestSkillCheckTool:
         """3个奖励骰，平均值应偏低（<40）"""
         rolls = []
         for _ in range(300):
-            text = skill_check_tool.invoke({
-                "skill_name": "侦查", "skill_value": 50,
-                "bonus_dice": 3, "penalty_dice": 0,
-            })
+            text = _check(skill_name="侦查", skill_value=50,
+                          bonus_dice=3, penalty_dice=0)
             # 从结果中提取掷骰数值
             line = [l for l in text.split("\n") if "掷骰结果：" in l][0]
             roll = int(line.split("：")[1])
@@ -93,10 +114,8 @@ class TestSkillCheckTool:
         """3个惩罚骰，平均值应偏高（>60）"""
         rolls = []
         for _ in range(300):
-            text = skill_check_tool.invoke({
-                "skill_name": "侦查", "skill_value": 50,
-                "bonus_dice": 0, "penalty_dice": 3,
-            })
+            text = _check(skill_name="侦查", skill_value=50,
+                          bonus_dice=0, penalty_dice=3)
             line = [l for l in text.split("\n") if "掷骰结果：" in l][0]
             roll = int(line.split("：")[1])
             rolls.append(roll)

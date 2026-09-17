@@ -8,6 +8,7 @@ LOG_FORMAT = "%(asctime)s | %(levelname)-7s | %(name)s | %(message)s"
 LOG_DATE_FORMAT = "%m-%d %H:%M:%S"
 
 LOG_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data")
+# dirname函数可以健壮地上溯，join函数可以健壮地拼接
 os.makedirs(LOG_DIR, exist_ok=True)
 LOG_FILE = os.path.join(LOG_DIR, "app.log")
 
@@ -18,7 +19,7 @@ def setup_logging(name: str | None = None) -> logging.Logger:
 
     if not logger.handlers:
         # 控制台
-        console = logging.StreamHandler(sys.stdout)
+        console = logging.StreamHandler(sys.stdout) # 打印
         console.setFormatter(logging.Formatter(LOG_FORMAT, datefmt=LOG_DATE_FORMAT))
         logger.addHandler(console)
 

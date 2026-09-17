@@ -3,6 +3,7 @@ import os
 import sqlite3
 import time
 from typing import Annotated, TypedDict
+from langgraph.prebuilt import ToolNode
 
 from langchain.messages import AIMessage, AnyMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.graph import END, START, StateGraph
@@ -19,11 +20,17 @@ from services.config_service import load_config
 from services.llm_service import LLMFactory
 from services.log_config import setup_logging
 
-logger = setup_logging(__name__)
+logger = setup_logging(__name__) # 日志的最终去向完全由自定义函数 setup_logging() 的内部逻辑决定
 
 # ── state ──────────────────────────────────────────────
 class MessagesState(TypedDict):
     messages: Annotated[list[AnyMessage], operator.add]
+    # session_id不会在执行过程中被修改，所以不放在state里
+
+class RuntimeContext(TypedDict):
+    """每次请求的不可变上下文。由 app.py 通过 context= 传入。"""
+    session_id: str
+    character_id: str
 
 
 # ── node functions ─────────────────────────────────────
@@ -44,28 +51,50 @@ def _make_llm_call(state: dict, model_with_tools, system_prompt: str):
     return {"messages": [response]}
 
 
-def _make_tool_node(state: dict, tools_by_name: dict):
-    """Performs the tool call"""
-    result = []
-    for tool_call in state["messages"][-1].tool_calls:
-        tool_name = tool_call["name"]
-        tool = tools_by_name.get(tool_name)
-        if tool is None:
-            observation = f"错误：未知工具 '{tool_name}'"
-            logger.warning("未知工具调用: %s", tool_name)
-        else:
-            try:
-                logger.info("执行工具: %s args=%s", tool_name, tool_call["args"])
-                t0 = time.time()
-                observation = tool.invoke(tool_call["args"])
-                elapsed = time.time() - t0
-                logger.info("工具 %s 完成 (%.1fs, %d chars)", tool_name, elapsed, len(str(observation)))
-            except Exception as e:
-                logger.error("工具 %s 执行出错: %s", tool_name, e)
-                observation = f"工具执行出错：{e}"
-        result.append(ToolMessage(content=str(observation), tool_call_id=tool_call["id"]))
-    return {"messages": result}
+# def _make_tool_node(state: dict, tools_by_name: dict):
+#     """Performs the tool call"""
+#     result = []
+#     for tool_call in state["messages"][-1].tool_calls:
+#         tool_name = tool_call["name"]
+#         tool = tools_by_name.get(tool_name)
+#         if tool is None:
+#             observation = f"错误：未知工具 '{tool_name}'"
+#             logger.warning("未知工具调用: %s", tool_name)
+#         else:
+#             try:
+#                 logger.info("执行工具: %s args=%s", tool_name, tool_call["args"])
+#                 t0 = time.time()
+#                 observation = tool.invoke(tool_call["args"])
+#                 elapsed = time.time() - t0
+#                 logger.info("工具 %s 完成 (%.1fs, %d chars)", tool_name, elapsed, len(str(observation)))
+#             except Exception as e:
+#                 logger.error("工具 %s 执行出错: %s", tool_name, e)
+#                 observation = f"工具执行出错：{e}"
+#         result.append(ToolMessage(content=str(observation), tool_call_id=tool_call["id"]))
+#     return {"messages": result}
 
+def _log_tool_call(request, handler):
+    """保留原 _make_tool_node 的日志与容错行为。
+
+    注意：wrap_tool_call 包在 ToolNode 的错误处理之外，这里不 try 的话
+    工具内部任何异常都会炸穿整个图（前端拿到 500、一句回复都没有）。
+    """
+    name = request.tool_call["name"]
+    logger.info("执行工具: %s args=%s", name, request.tool_call["args"])
+    t0 = time.time()
+    try:
+        result = handler(request)
+    except Exception as e:
+        logger.error("工具 %s 执行出错: %s", name, e)
+        return ToolMessage(
+            content=f"工具执行出错：{e}",
+            tool_call_id=request.tool_call["id"],
+            name=name,
+        )
+    elapsed = time.time() - t0
+    logger.info("工具 %s 完成 (%.1fs, %d chars)",
+                name, elapsed, len(str(getattr(result, "content", result))))
+    return result
 
 # ── agent factory ──────────────────────────────────────
 _agent = None
@@ -113,11 +142,13 @@ def get_agent():
             return "tool_node"
         return END
 
-    builder = StateGraph(MessagesState)
+    # builder = StateGraph(MessagesState)
+    # 为引入runtime context，作此修改
+    builder = StateGraph(MessagesState, context_schema=RuntimeContext) # 也就是说，builder是一个图构建器
 
     # 用闭包注入依赖，避免全局变量
     builder.add_node("llm_call", lambda s: _make_llm_call(s, model_with_tools, system_prompt))
-    builder.add_node("tool_node", lambda s: _make_tool_node(s, tools_by_name))
+    builder.add_node("tool_node", ToolNode(tools,wrap_tool_call=_log_tool_call))
 
     builder.add_edge(START, "llm_call")
     builder.add_conditional_edges("llm_call", should_continue, ["tool_node", END])

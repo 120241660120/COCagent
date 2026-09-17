@@ -1,73 +1,80 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>COC 守秘人助手</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+<meta charset="UTF-8">
+<title>COC 守秘人助手</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
-    <aside class="sidebar">
-        <div class="sidebar-header">
-            <h2>会话列表</h2>
-        </div>
-        <button class="new-chat-btn" id="newChatBtn">＋ 新对话</button>
-        <div class="session-list" id="sessionList">
-            <!-- 动态填充 -->
-        </div>
-        <div class="sidebar-divider"></div>
-        <div class="sidebar-header">
-            <h2>知识库</h2>
-        </div>
-        <label class="upload-btn" id="uploadLabel">
-            ＋ 上传模组 PDF
-            <input type="file" id="moduleUpload" accept=".pdf" hidden>
-        </label>
-        <div class="collection-list" id="collectionList">
-            <!-- 动态填充 -->
-        </div>
-        <div class="sidebar-divider"></div>
-        <div class="sidebar-header">
-            <h2>角色卡</h2>
-        </div>
-        <div class="char-select-area">
-            <select id="charSelect" class="char-select"></select>
-        </div>
-        <div class="char-actions" id="charActions" style="display:none;padding:0 12px 4px;">
-            <button class="char-action-btn" id="charExportBtn" title="导出.st格式">📋</button>
-            <button class="char-action-btn" id="charDeleteBtn" title="删除角色卡">🗑</button>
-        </div>
-        <div class="char-card" id="charCard">
-            <span style="color:#888;font-size:13px;">暂无角色卡</span>
-        </div>
-    </aside>
+<!-- ══ 左栏：会话列表 + 知识库 ══ -->
+<aside class="rail">
+  <div class="rail-sheet sheet">
+    <div class="rail-title">
+      <b>会 话 列 表</b>
+      <small>SESSIONS</small>
+    </div>
+    <button class="btn-new" id="bNew">＋ 新对话</button>
+    <div class="case-list" id="cases"></div>
 
-    <div class="main-area">
-        <div class="container">
-            <header>
-                <h1>COC 守秘人助手</h1>
-                <p>骰子检定 · 规则查询 · 跑团辅助</p>
-            </header>
+    <div class="rail-div">⁂</div>
+    <div class="rail-sub">KNOWLEDGE · 知识库</div>
+    <label class="up" id="bUp">＋ 上传模组 PDF<input type="file" id="fUp" accept=".pdf" hidden></label>
+    <div class="kb" id="kb"></div>
+  </div>
+</aside>
 
-            <div class="chat-box" id="chatBox">
-                <div class="message assistant">
-                    <div class="avatar">🔮</div>
-                    <div class="bubble">你好，调查员。有什么我可以帮你的？</div>
-                </div>
-            </div>
+<!-- ══ 中栏：对话 ══ -->
+<main class="mid">
+  <div class="mid-sheet sheet" id="midSheet">
+    <div class="taint-vig"></div>
+    <div class="taint-sig">⌘</div>
 
-            <div class="input-area">
-                <input
-                    type="text"
-                    id="messageInput"
-                    placeholder="向守秘人发送消息"
-                    autocomplete="off"
-                >
-                <button id="sendBtn">发送</button>
-            </div>
-        </div>
+    <div class="mid-head">
+      <div class="org">MISKATONIC UNIVERSITY · ARKHAM, MASS.</div>
+      <h1 id="caseTitle">COC 守秘人助手</h1>
+      <div class="no" id="caseNo">守秘人在场</div>
     </div>
 
-    <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+    <div class="log" id="log"></div>
+    <div class="whisper" id="whisper"><i></i></div>
+
+    <div class="ask">
+      <input id="msg" placeholder="向守秘人陈述……" autocomplete="off">
+      <button id="bSend">发 送</button>
+    </div>
+  </div>
+</main>
+
+<!-- ══ 右栏：角色卡 ══ -->
+<aside class="dossier">
+  <div class="dos-sheet sheet">
+    <div class="dos-head">
+      <div class="t">
+        <b>角 色 卡</b>
+        <small>INVESTIGATOR</small>
+      </div>
+    </div>
+    <div class="pick">
+      <select id="sel"></select>
+      <button class="ico" id="bExp" title="导出 .st 到剪贴板">📋</button>
+      <button class="ico" id="bDel" title="删除角色卡">🗑</button>
+    </div>
+    <div class="dos-body" id="dos"></div>
+  </div>
+</aside>
+
+<div class="veil" id="veil">
+  <div class="dlg">
+    <h3 id="dTitle">确认</h3>
+    <p id="dText"></p>
+    <div class="dlg-btns">
+      <button class="no" id="dNo">取消</button>
+      <button class="go" id="dGo">确认</button>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script src="{{ url_for('static', filename='js/app.js') }}"></script>
 </body>
 </html>

@@ -2,10 +2,11 @@ import json
 import os
 import random
 from langchain_core.tools import tool
+from langchain.tools import ToolRuntime
 
 from services.session_store import (
-    create_character, current_character_id, current_session_id,
-    load_character, save_character,
+    create_character,
+    load_character, save_character, set_active_character,get_active_character_id
 )
 
 # ── occupation data ─────────────────────────────────────
@@ -30,6 +31,16 @@ SKILL_BASES = {
     "爆破": 1, "读唇": 1, "催眠": 1, "炮术": 1,
 }
 
+def _current_cid(runtime: ToolRuntime) -> str:
+    """获取当前活跃角色 ID。
+
+    磁盘索引优先，context 兜底。顺序很关键：runtime.context 在一轮执行中不可变，
+    而 new_character 会写磁盘切换活跃角色。若先读 context，同一轮内后续工具
+    仍会看到旧的 character_id，拿不到刚创建的角色卡。
+    前端切角色也走 PUT /api/characters/<cid>/active 写磁盘，故磁盘是唯一真相来源。
+    """
+    sid = runtime.context["session_id"]
+    return get_active_character_id(sid) or runtime.context.get("character_id") or "default"
 
 def _skill_base(name: str) -> int:
     """获取技能基础值，闪避 = DEX×2（按 DEX=50 计约 25），母语 = EDU"""
@@ -38,6 +49,69 @@ def _skill_base(name: str) -> int:
     if name in ("母语",):
         return 0  # 实际 = EDU，set_occupation 时会修正
     return SKILL_BASES.get(name, 1)
+
+
+# ── occupation skill-point formula ──────────────────────
+
+# 公式里的中文属性名 → 角色卡字段名
+_FORMULA_ATTR = {
+    "教育": "EDU", "敏捷": "DEX", "外貌": "APP", "意志": "POW",
+    "力量": "STR", "体质": "CON", "体型": "SIZ", "智力": "INT",
+}
+
+
+def _parse_skill_formula(formula: str, char: dict) -> tuple[int, str]:
+    """解析职业技能点公式，返回 (总点数, 计算过程说明)。
+
+    occupations.json 里共 13 种公式，形如：
+        "教育×4"
+        "教育×2＋外貌×2"
+        "教育×2＋力量或敏捷×2"          ← 含"或"，规则书原意是由玩家选一项
+        "教育×2＋外貌或敏捷或力量×2"    ← 三选一
+
+    "或"的处理：取数值最高的那一项，并在说明里写明备选。规则书让玩家自己选，
+    但本工具是自动车卡，取最高对调查员最有利、也最符合玩家实际选择。
+    说明字符串会回显给 LLM，玩家想选别的可以看到有哪些备选。
+    """
+    total = 0
+    parts: list[str] = []
+
+    # 全角＋和半角+都可能出现
+    for term in formula.replace("＋", "+").split("+"):
+        term = term.strip()
+        if not term:
+            continue
+
+        # 拆出乘数：「外貌或敏捷×2」→ base="外貌或敏捷", mult=2
+        if "×" in term:
+            base_part, _, mult_part = term.partition("×")
+            try:
+                mult = int(mult_part.strip())
+            except ValueError:
+                mult = 1  # 公式里出现非数字乘数时保守取 1，不中断车卡
+        else:
+            base_part, mult = term, 1
+
+        # 收集「或」的所有候选属性
+        candidates = []
+        for cn in (x.strip() for x in base_part.split("或")):
+            key = _FORMULA_ATTR.get(cn)
+            if key and key in char:
+                candidates.append((char[key], cn))
+
+        if not candidates:
+            continue  # 认不出的项直接跳过，其余项照常计算
+
+        best_val, best_cn = max(candidates, key=lambda t: t[0])
+        total += best_val * mult
+
+        if len(candidates) > 1:
+            alts = "/".join(cn for _, cn in candidates)
+            parts.append(f"{best_cn}({best_val})×{mult}［{alts} 取最高］")
+        else:
+            parts.append(f"{best_cn}({best_val})×{mult}")
+
+    return total, " + ".join(parts) if parts else "0"
 
 
 # ── dice helpers ────────────────────────────────────────
@@ -52,7 +126,19 @@ def _roll_2d6_plus_6():
 
 # ── derived values ──────────────────────────────────────
 
+_DEFAULT_AGE = 25  # 未指定年龄时的默认值，落在无年龄修正的区间内
+
+
 def _calc_derived(attrs: dict) -> dict:
+    """计算派生值，必要时套用年龄修正。
+
+    返回的字典可能包含被年龄修正后的 STR/CON/DEX/EDU —— 调用方必须把它
+    整个 update 进角色卡，否则修正会丢失（这正是本函数早期版本的 bug：
+    修正只用于重算 HP，没有写回，卡上属性其实没被扣减）。
+
+    幂等性：修正生效后会写入 _age_adjusted 标记，重复调用不会二次扣减。
+    Luck 同理 —— 已有值则保留，不重掷，否则改个名字都会刷新幸运值。
+    """
     STR = attrs["STR"]
     CON = attrs["CON"]
     SIZ = attrs["SIZ"]
@@ -61,13 +147,31 @@ def _calc_derived(attrs: dict) -> dict:
     EDU = attrs.get("EDU", 50)
     age = attrs.get("age", 0)
 
-    hp = max(1, (CON + SIZ) // 10)
+    if age <= 0:
+        # 早期版本用 max(15, EDU - 5)，EDU=90 会推出 85 岁、触发 -20 的年龄修正。
+        # 属性没写回时这个错误被掩盖了，修好写回后就会显形，故改用固定默认值。
+        age = _DEFAULT_AGE
+
     mp = max(1, POW // 5)
     san = POW
-    luck = _roll_3d6() * 5
+    # 幸运只在首次计算时掷，避免重复调用 set_investigator 时数值漂移
+    luck = attrs.get("Luck") or _roll_3d6() * 5
 
-    if age <= 0:
-        age = max(15, EDU - 5)
+    # ── 年龄修正：必须在算 HP / DB / Build / MOV 之前 ──
+    # 这四项都依赖 STR/CON/DEX，早期版本在修正前就算完了，结果用的是未扣减的值。
+    #
+    # 档位：40-49 → 1，50-59 → 2，60-69 → 3，依此类推。
+    # 早期写法 (age-39)//10 在 49/59/69 岁才翻档，40 岁扣 0、50 岁只扣 5，
+    # 整体偏移一档。因为属性压根没写回，这个错误一直没显形。
+    age_mod = 0 if age < 40 else (age - 40) // 10 + 1
+    aged = age_mod > 0 and not attrs.get("_age_adjusted")
+    if aged:
+        STR = max(1, STR - age_mod * 5)
+        CON = max(1, CON - age_mod * 5)
+        DEX = max(1, DEX - age_mod * 5)
+        EDU = min(99, EDU + age_mod * 5)
+
+    hp = max(1, (CON + SIZ) // 10)
 
     total = STR + SIZ
     if total <= 64:       db, build = "-2", -2
@@ -84,15 +188,7 @@ def _calc_derived(attrs: dict) -> dict:
     else:
         mov = 8
 
-    age_mod = max(0, (age - 39) // 10)
-    if age_mod > 0 and attrs.get("_age_adjusted") is None:
-        STR = max(1, STR - age_mod * 5)
-        CON = max(1, CON - age_mod * 5)
-        DEX = max(1, DEX - age_mod * 5)
-        EDU = min(99, EDU + age_mod * 5)
-        hp = max(1, (CON + SIZ) // 10)
-
-    return {
+    derived = {
         "HP": hp, "max_hp": hp,
         "MP": mp, "max_mp": mp,
         "SAN": san, "max_san": san,
@@ -100,20 +196,41 @@ def _calc_derived(attrs: dict) -> dict:
         "DB": db, "Build": build, "MOV": mov,
         "age": age,
     }
+    if aged:
+        # 把扣减后的属性一并回传，并留下标记防止二次扣减
+        derived.update({
+            "STR": STR, "CON": CON, "DEX": DEX, "EDU": EDU,
+            "_age_adjusted": age_mod,
+        })
+    return derived
 
 
 # ── formatting ──────────────────────────────────────────
 
+_ATTR_KEYS = ("STR", "CON", "SIZ", "DEX", "APP", "POW", "INT", "EDU")
+
+
 def _format_card(char: dict) -> str:
+    # create_character 建的新卡只有 {"name": ...}，没有属性字段。
+    # 直接下标会 KeyError，这里先拦住并给 LLM 一句可操作的提示。
+    if any(k not in char for k in _ATTR_KEYS):
+        return (
+            f"角色卡：{char.get('name', '未命名')}\n"
+            "这张卡还没有属性值。请先用 roll_attributes 掷骰，"
+            "再用 set_investigator 写入属性。"
+        )
+
+    # 派生值一律用 .get()：属性齐全但派生缺失（如手工编辑过 JSON）时不至于崩。
+    g = lambda k: char.get(k, "?")
     lines = [
         f"角色卡：{char.get('name', '未命名')}",
         "━━━━ 属性 ━━━━",
         f"STR {char['STR']:>3} | CON {char['CON']:>3} | SIZ {char['SIZ']:>3} | DEX {char['DEX']:>3}",
         f"APP {char['APP']:>3} | POW {char['POW']:>3} | INT {char['INT']:>3} | EDU {char['EDU']:>3}",
         "━━━━ 派生 ━━━━",
-        f"HP {char['HP']}/{char['max_hp']} | MP {char['MP']}/{char['max_mp']} | "
-        f"SAN {char['SAN']}/{char['max_san']} | Luck {char['Luck']}",
-        f"DB {char['DB']} | Build {char['Build']} | MOV {char['MOV']} | 年龄 {char['age']}",
+        f"HP {g('HP')}/{g('max_hp')} | MP {g('MP')}/{g('max_mp')} | "
+        f"SAN {g('SAN')}/{g('max_san')} | Luck {g('Luck')}",
+        f"DB {g('DB')} | Build {g('Build')} | MOV {g('MOV')} | 年龄 {g('age')}",
     ]
     occ = char.get("occupation", "")
     if occ:
@@ -168,14 +285,16 @@ def roll_attributes() -> str:
 
 
 @tool
-def new_character(name: str) -> str:
+def new_character(name: str,runtime : ToolRuntime) -> str:
     """为当前会话创建一个新的空白角色卡槽位。如果用户要创建多个调查员，必须先用此工具创建槽位。
     创建后自动切换为当前活跃角色，后续的 set_investigator 会写入这个槽位。
     参数 name: 调查员姓名。
     """
-    sid = current_session_id.get()
+    sid = runtime.context["session_id"]
     result = create_character(sid, name)
-    current_character_id.set(result["id"])
+    # ToolRuntime.context 是不可变的，没有 set()。改为写磁盘索引，
+    # 与前端 PUT /api/characters/<cid>/active 走同一条路径，保持单一真相来源。
+    set_active_character(sid, result["id"])
     return f"已创建新角色卡「{result['name']}」(ID: {result['id']})。请使用 set_investigator 设置属性，或先用 roll_attributes 掷骰。"
 
 
@@ -183,7 +302,7 @@ def new_character(name: str) -> str:
 def set_investigator(
     name: str,
     str_val: int, con_val: int, siz_val: int, dex_val: int,
-    app_val: int, pow_val: int, int_val: int, edu_val: int,
+    app_val: int, pow_val: int, int_val: int, edu_val: int, runtime : ToolRuntime ,
     age: int = 0,
 ) -> str:
     """确认并存储调查员角色卡（属性部分）。会自动保留已有的职业和技能。
@@ -191,7 +310,8 @@ def set_investigator(
     - name: 角色姓名
     - str_val, con_val, siz_val, dex_val, app_val, pow_val: 属性值 (15~90)
     - int_val, edu_val: 属性值 (40~90)
-    - age: 年龄，传 0 则按 EDU 自动推算
+    - age: 年龄。40 岁以上每满 10 岁扣减 STR/CON/DEX 各 5 点、EDU 加 5 点。
+           传 0 则按 25 岁处理（无年龄修正）。
     """
     for key, val, lo, hi in [
         ("STR", str_val, 15, 90), ("CON", con_val, 15, 90),
@@ -202,8 +322,8 @@ def set_investigator(
         if not (lo <= val <= hi):
             return f"错误：{key} 值 {val} 超出范围 ({lo}~{hi})"
 
-    sid = current_session_id.get()
-    cid = current_character_id.get()
+    sid = runtime.context["session_id"]
+    cid = _current_cid(runtime)
     old = load_character(sid, cid) or {}
 
     attrs = {
@@ -217,6 +337,12 @@ def set_investigator(
         "occupational_skills": old.get("occupational_skills", []),
         "skills": old.get("skills", {}),
     }
+    # 这两项必须从旧卡带过来，否则 _calc_derived 的幂等保护失效：
+    # _age_adjusted 丢了会二次扣减属性，Luck 丢了会每次改名都重掷幸运。
+    if old.get("_age_adjusted"):
+        attrs["_age_adjusted"] = old["_age_adjusted"]
+    if old.get("Luck"):
+        attrs["Luck"] = old["Luck"]
     derived = _calc_derived(attrs)
     attrs.update(derived)
     save_character(sid, cid, attrs)
@@ -224,10 +350,10 @@ def set_investigator(
 
 
 @tool
-def get_investigator() -> str:
+def get_investigator(runtime : ToolRuntime) -> str:
     """获取当前会话中已存储的调查员角色卡。"""
-    sid = current_session_id.get()
-    cid = current_character_id.get()
+    sid = runtime.context["session_id"]
+    cid = _current_cid(runtime)
     char = load_character(sid, cid)
     if char is None:
         return "还没有创建角色卡。请先使用 roll_attributes 掷骰，再用 set_investigator 确认写入。"
@@ -256,18 +382,26 @@ def get_occupation(keyword: str) -> str:
 
 
 @tool
-def set_occupation(occupation_name: str, credit_rating: int) -> str:
+def set_occupation(occupation_name: str, credit_rating: int, runtime : ToolRuntime) -> str:
     """为当前调查员设置职业和信用评级，自动初始化本职技能。
     调用前应先用 get_occupation 确认职业存在和信用评级范围。
     参数：
     - occupation_name: 职业名称（必须与 get_occupation 返回的完全一致）
     - credit_rating: 信用评级百分比，应在职业允许的范围内
     """
-    sid = current_session_id.get()
-    cid = current_character_id.get()
+    sid = runtime.context["session_id"]
+    cid = _current_cid(runtime)
     char = load_character(sid, cid)
     if char is None:
         return "还没有创建角色卡。请先使用 set_investigator 创建。"
+    # 空白卡能过上面的 None 检查，但下面算技能点用的是 char.get("EDU", 50) 这类
+    # 带默认值的读法 —— 属性缺失时会按假的 EDU=50 算出 200 点写回磁盘，
+    # 且不报错。这种静默数据损坏比崩溃更难发现，所以在这里拦住。
+    if any(k not in char for k in _ATTR_KEYS):
+        return (
+            f"角色卡「{char.get('name', '未命名')}」还没有属性值，无法计算技能点。"
+            "请先用 roll_attributes 掷骰，再用 set_investigator 写入属性。"
+        )
 
     # 查找职业
     occ = next((o for o in OCCUPATIONS if o["name"] == occupation_name.strip()), None)
@@ -287,32 +421,8 @@ def set_occupation(occupation_name: str, credit_rating: int) -> str:
         occ_skills.append(s)
 
     # 计算技能点
-    edu = char.get("EDU", 50)
-    int_val = char.get("INT", 50)
-    formula = occ["formula"]
-    occ_points = 0
-    if "教育" in formula:
-        parts = formula.split("＋") if "＋" in formula else formula.split("+")
-        mult = 0
-        for p in parts:
-            p = p.strip()
-            if "教育" in p:
-                n = int(p.replace("教育×", "").replace("教育", "1")) if "×" in p else 1
-                mult += n
-            elif "敏捷" in p:
-                n = int(p.replace("敏捷×", "").replace("敏捷", "1")) if "×" in p else 1
-                mult += n
-            elif "外貌" in p:
-                n = int(p.replace("外貌×", "").replace("外貌", "1")) if "×" in p else 1
-                mult += n
-            elif "意志" in p:
-                n = int(p.replace("意志×", "").replace("意志", "1")) if "×" in p else 1
-                mult += n
-            elif "力量" in p:
-                n = int(p.replace("力量×", "").replace("力量", "1")) if "×" in p else 1
-                mult += n
-        occ_points = edu * mult if mult > 0 else edu * 4
-    interest_points = int_val * 2
+    occ_points, formula_detail = _parse_skill_formula(occ["formula"], char)
+    interest_points = char.get("INT", 50) * 2
 
     # 初始化技能基础值
     skills = char.get("skills", {})
@@ -343,6 +453,8 @@ def set_occupation(occupation_name: str, credit_rating: int) -> str:
         _format_card(char),
         "",
         f"可用技能点：职业 {occ_points} 点 + 兴趣 {interest_points} 点 = 共 {occ_points + interest_points} 点",
+        f"  职业点算法：{occ['formula']} = {formula_detail}",
+        f"  兴趣点算法：智力×2 = {char.get('INT', 50)}×2",
         f"本职技能（已初始化基础值，请使用 allocate_skills 分配点数）：",
     ]
     for name in occ_skills:
@@ -352,7 +464,7 @@ def set_occupation(occupation_name: str, credit_rating: int) -> str:
 
 
 @tool
-def allocate_skills(skill_allocations: dict[str, int]) -> str:
+def allocate_skills(skill_allocations: dict[str, int], runtime : ToolRuntime) -> str:
     """为当前调查员分配技能点。传入技能名称到目标百分比的映射。
     职业技能点只能分配给本职技能，兴趣技能点可分配给任意技能（包括本职）。
     工具会自动从对应点数池中扣除。
@@ -360,8 +472,8 @@ def allocate_skills(skill_allocations: dict[str, int]) -> str:
     参数：
     - skill_allocations: 字典，键为技能名称，值为目标百分比（如 {"急救": 60, "医学": 50, "侦查": 40}）
     """
-    sid = current_session_id.get()
-    cid = current_character_id.get()
+    sid = runtime.context["session_id"]
+    cid = _current_cid(runtime)
     char = load_character(sid, cid)
     if char is None:
         return "还没有创建角色卡。请先使用 set_investigator 创建。"
